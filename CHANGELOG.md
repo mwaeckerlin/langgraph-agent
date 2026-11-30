@@ -1,5 +1,8 @@
 # Changelog
 
+- 2026-11-30 **1.1.2**
+    - The README links to LangGraph, LiteLLM and the base images again, names the port the sample stack publishes for the interactive API documentation, and its commands can be copied as they stand, without a `$ ` prompt
+
 - 2026-09-26 **1.1.1**
     - The image is published for amd64 and arm64 under one tag, built and published automatically on every change and every week
     - The documentation states that the API is open to everybody when no API key is configured

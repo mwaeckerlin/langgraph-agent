@@ -123,7 +123,7 @@ If key and base URL do not match, model calls fail with `401` authentication err
 - `npm run stop`
 - `npm run build`
 - `npm start` (foreground) or `npm run start:daemon` (background)
-- browse to: `http://localhost:8000/docs` (interactive API docs)
+- browse to: `http://localhost:8583/docs` (interactive API docs)
 - stop with `Ctrl+C` (or `npm stop` for daemon mode)
 
 ### Command Line Example
@@ -131,7 +131,7 @@ If key and base URL do not match, model calls fail with `401` authentication err
 The service needs a PostgreSQL database; with one reachable as `db`:
 
 ```bash
-$ docker run -it --rm --name agent -p 8583:8000 -e DATABASE_URI=postgresql://user:password@db:5432/langgraph -e LANGGRAPH_API_KEY=my-key mwaeckerlin/langgraph-agent
+docker run -it --rm --name agent -p 8583:8000 -e DATABASE_URI=postgresql://user:password@db:5432/langgraph -e LANGGRAPH_API_KEY=my-key mwaeckerlin/langgraph-agent
 ```
 
 Browse to http://localhost:8583/ok. Returns `{"status": "ok"}` when healthy.
@@ -186,12 +186,16 @@ LLM auth note:
 ## Development
 
 ```bash
-$ npm run build
-$ npm test
+npm run build
+npm test
 ```
 
 `npm test` checks the feature register ([FEATURES.md](FEATURES.md), [TESTS.md](TESTS.md)), the headless image contract, and runs the end-to-end suite `tests/run-e2e.sh`: a real PostgreSQL, the agent with the key from the environment, from a secret and without key, a local OpenAI compatible endpoint, a restart in the middle, and a start without database. The image is built and published for `linux/amd64` and `linux/arm64` by the reusable workflow of [mwaeckerlin/scratch](https://github.com/mwaeckerlin/scratch#publishing-on-docker-hub).
 
 ----
 
-[LangGraph]: https://github.com/langchain-ai/langgraph "LangGraph on GitHub" [LiteLLM]: https://github.com/BerriAI/litellm "LiteLLM on GitHub" [mwaeckerlin/langgraph-agent]: https://hub.docker.com/r/mwaeckerlin/langgraph-agent "get the image from docker hub" [mwaeckerlin/python]: https://hub.docker.com/r/mwaeckerlin/python "minimalistic Python runtime image" [mwaeckerlin/python-build]: https://hub.docker.com/r/mwaeckerlin/python-build "Python build image"
+[LangGraph]: https://github.com/langchain-ai/langgraph "LangGraph on GitHub"
+[LiteLLM]: https://github.com/BerriAI/litellm "LiteLLM on GitHub"
+[mwaeckerlin/langgraph-agent]: https://hub.docker.com/r/mwaeckerlin/langgraph-agent "get the image from docker hub"
+[mwaeckerlin/python]: https://hub.docker.com/r/mwaeckerlin/python "minimalistic Python runtime image"
+[mwaeckerlin/python-build]: https://hub.docker.com/r/mwaeckerlin/python-build "Python build image"

@@ -23,18 +23,30 @@ services:
       timeout: 3s
       retries: 30
 
-  # key from the environment, an additional graph from a mounted directory
-  agent:
-    <<: *agent
+  # builds mwaeckerlin/langgraph-agent from this project's source; the other
+  # agents run that image, `agent` takes it through `additional_contexts`
+  base:
+    image: mwaeckerlin/langgraph-agent
     build:
       context: ../..
+
+  # key from the environment, graphs from a directory of their own: the
+  # shipped echo graph and the additional graph upper
+  agent:
+    <<: *agent
+    image: langgraph-agent-e2e-graphs
+    build:
+      context: graphs
+      dockerfile_inline: |
+        FROM mwaeckerlin/langgraph-agent
+        COPY --from=mwaeckerlin/langgraph-agent /app/graphs/echo.py /graphs/echo.py
+        COPY upper.py /graphs/upper.py
+      additional_contexts:
+        mwaeckerlin/langgraph-agent: service:base
     environment:
       DATABASE_URI: postgresql://langgraph:e2e-db-password@db:5432/langgraph
       LANGGRAPH_API_KEY: env-key
       GRAPHS_DIR: /graphs
-    volumes:
-      - ../../graphs/echo.py:/graphs/echo.py:ro
-      - ./graphs/upper.py:/graphs/upper.py:ro
 
   # key from a Docker secret, which wins over the environment; database from
   # the secret langgraph_db_password
@@ -103,12 +115,16 @@ services:
       - nodb
 
   tester:
-    image: python:3.12-slim
+    image: langgraph-agent-e2e-tester
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM python:3.12-slim
+        WORKDIR /tests
+        COPY test_api.py ./
     profiles:
       - tester
-    working_dir: /tests
     volumes:
-      - ./:/tests:ro
       - state:/state
     command: ["python", "-u", "test_api.py"]
 

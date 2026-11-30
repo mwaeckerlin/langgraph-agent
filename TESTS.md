@@ -5,7 +5,7 @@ Register of all tests, sorted by the [FEATURES.md](FEATURES.md) number each test
 ## E2E (`tests/run-e2e.sh`, client `tests/e2e/test_api.py`, real PostgreSQL)
 
 - **F1** health_without_token — `/ok` answers without a token.
-- **F2** graphs_listed_with_token, graph_from_graphs_dir_runs — `echo` and the mounted `upper` are listed, and `upper` runs.
+- **F2** graphs_listed_with_token, graph_from_graphs_dir_runs — `echo` and `upper`, copied into `GRAPHS_DIR` of a test image derived from the image under test, are listed, and `upper` runs.
 - **F3** stateless_run_echo, unknown_graph_404 — a stateless run, and 404 for an unknown graph.
 - **F4** thread_created, thread_run, thread_state_stored, unknown_thread_404, thread_state_survives_restart — a thread keeps its state in the database, also after the agent restarted (regression: the checkpointer was handed to `ainvoke()`, which ignores it, and no state was ever stored).
 - **F5** database_from_password_secret, refuses_to_start_without_database — the database from the password secret, and no start without a database.
