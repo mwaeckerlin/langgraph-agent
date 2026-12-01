@@ -7,26 +7,26 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.."
 COMPOSE="tests/e2e/docker-compose.yml"
+
+# one run owns one compose project and three images: the name holds the hash of
+# the checkout and the process id, so two runs, also of two checkouts, share no
+# container, volume, network or image tag
+RUN_ID="$(printf '%s' "${PWD}" | sha256sum | cut -c1-8)-$$"
+export COMPOSE_PROJECT_NAME="langgraph-agent-e2e-${RUN_ID}"
+export E2E_BASE_IMAGE="langgraph-agent-e2e-base:${RUN_ID}"
+export E2E_GRAPHS_IMAGE="langgraph-agent-e2e-graphs:${RUN_ID}"
+export E2E_TESTER_IMAGE="langgraph-agent-e2e-tester:${RUN_ID}"
 _compose() { docker compose -f "$COMPOSE" --profile tester --profile nodb "$@"; }
 
-# the images this run builds besides the image under test; the run removes the
-# ones that did not exist when it started
-TEST_IMAGES=(langgraph-agent-e2e-graphs langgraph-agent-e2e-tester)
-CREATED=()
-for image in "${TEST_IMAGES[@]}"; do
-    docker image inspect "${image}" > /dev/null 2>&1 || CREATED+=("${image}")
-done
-
+# only what this run created: its own project (containers, network, state
+# volume) and its three images
 cleanup() {
     _compose down -v --remove-orphans > /dev/null 2>&1 || true
-    if [[ ${#CREATED[@]} -gt 0 ]]; then
-        docker image rm "${CREATED[@]}" > /dev/null 2>&1 || true
-    fi
+    docker image rm "${E2E_BASE_IMAGE}" "${E2E_GRAPHS_IMAGE}" "${E2E_TESTER_IMAGE}" > /dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
-_compose down -v --remove-orphans > /dev/null 2>&1 || true
-echo "==> Starting database and agents..."
+echo "==> Starting database and agents (${COMPOSE_PROJECT_NAME})..."
 # the image under test first: every agent but `agent` runs it as it is
 if ! BUILD_LOG=$(docker compose -f "$COMPOSE" build base 2>&1); then
     echo "  FAIL  build of the image under test:"

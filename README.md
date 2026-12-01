@@ -1,104 +1,110 @@
-# Minimalistic Secure LangGraph Agent API Docker Image
+# LangGraph Agent API
 
-[mwaeckerlin/langgraph-agent] is a minimalistic, highly optimized and secure image to run [LangGraph] agent workflows as a REST API.
+Run LangGraph workflows through a self-hosted REST API, with PostgreSQL checkpoints for conversations that must survive a restart.
 
-Built on top of [mwaeckerlin/python], using [mwaeckerlin/python-build] for multi-stage builds. No commercial license required — uses LangGraph as an open-source Python library.
+[mwaeckerlin/langgraph-agent] uses [LangGraph] as a Python library. It loads graph modules at startup, accepts stateless runs and stores thread state in PostgreSQL. HTTP clients and n8n workflows use the same API. The runtime image is built on [mwaeckerlin/python], with [mwaeckerlin/python-build] for the build stage, and runs as an unprivileged user with no shell.
 
-This image is intended as a self-hosted alternative to `langchain/langgraph-api` for local and on-prem deployments, without requiring platform registration or commercial runtime licensing.
+- [API](#api) for clients that run graphs and read thread state.
+- [Administration](#administration) for installation, authentication and model configuration.
+- [Development](#development) for graph modules, builds and tests.
+- [Scope](#scope) for the differences from a managed LangGraph platform.
 
- - extremely small size, minimalistic dependencies
- - no shell, only the Python runtime
- - small attack surface
- - starts as non-root user
- - dynamic graph loading from volume-mounted Python modules
- - PostgreSQL-backed checkpoint persistence for stateful agents (fail fast if DB is missing)
+## API
 
-## Port
+The service listens on port `8000` inside its container. The sample stack publishes it at `http://localhost:8583`, with interactive documentation at `http://localhost:8583/docs`.
 
-Exposes API on port `8000`.
+| Method | Path | Result |
+| --- | --- | --- |
+| `GET` | `/ok` | Health response `{"status": "ok"}`, without authentication |
+| `GET` | `/graphs` | Loaded graph names and descriptions |
+| `POST` | `/runs` | Output of a stateless graph run |
+| `POST` | `/threads` | A new conversation thread ID |
+| `POST` | `/threads/{thread_id}/runs` | Output of a graph run with checkpoint persistence |
+| `GET` | `/threads/{thread_id}/state` | Stored thread state |
 
-## Configuration
+When an API key is configured, graph and thread requests require `Authorization: Bearer <key>`. The local stack uses the demonstration value `local_langgraph_api_key`; replace it before exposing the service.
 
- - Graphs are loaded from `GRAPHS_DIR` (default `/app/graphs`) — mount `.py` modules with `graph`, `name`, `description` exports
- - Authentication via Docker secret `langgraph_api_key` or environment variable `LANGGRAPH_API_KEY`; the secret wins
- - **Trade-off:** without a key the API is open to everybody who reaches the port — every endpoint, including graph runs that call the LLM on your account. Always set a key where anybody else can reach the service.
- - LLM access via OpenAI-compatible endpoint (e.g. [LiteLLM])
+### n8n workflow
 
-### Environment Variables
+The sample stack includes PostgreSQL, n8n and the agent. Once an administrator has started it:
 
- - `DATABASE_URI` — PostgreSQL connection string for checkpoint persistence (**required**, startup fails if missing)
- - `OPENAI_BASE_URL` — OpenAI-compatible API base URL (e.g. `http://litellm:4000/v1`)
- - `OPENAI_API_KEY` — API key for the LLM endpoint (can also be read from secret `litellm_master_key`)
- - `GRAPHS_DIR` — directory to scan for graph modules (default `/app/graphs`)
- - `LLM_MODEL` — default model name (default `gpt-4o-mini`)
+1. Open n8n at `http://localhost:5678`.
+2. Open the `...` menu, choose `Import from file…` and select [n8n-sample-workflow.json](n8n-sample-workflow.json).
+3. Open `LangGraph Agent Gateway` and click `Publish`.
+4. Use the published endpoints below. The `/webhook-test/...` paths apply only while testing in the n8n editor.
 
-### Docker Secrets (optional)
+Create a thread:
 
-Secrets are read from `/run/secrets/` and take precedence over environment variables:
+```bash
+curl -i -X POST http://localhost:5678/webhook/langgraph/create-thread
+```
 
- - `langgraph_api_key` — Bearer token for API authentication
- - `litellm_master_key` — LLM endpoint API key (sets `OPENAI_API_KEY`)
- - `langgraph_db_password` — fallback to construct `DATABASE_URI` when `DATABASE_URI` is not set
+Run the sample graph without persistence:
 
-### API Endpoints
+```bash
+curl -i -X POST http://localhost:5678/webhook/langgraph/run -H 'Content-Type: application/json' -d '{"graph_name":"echo","input":{"message":"hello stateless"},"config":{}}'
+```
 
- - `GET /ok` — health check (no auth required)
- - `GET /graphs` — list loaded graphs
- - `POST /runs` — execute a graph statelessly
- - `POST /threads` — create a conversation thread
- - `POST /threads/{thread_id}/runs` — execute a graph with checkpoint persistence
- - `GET /threads/{thread_id}/state` — retrieve thread state
+Run it on the thread returned by the first request, replacing `<THREAD_ID>`:
 
-## Compared to langchain/langgraph-api
+```bash
+curl -i -X POST http://localhost:5678/webhook/langgraph/thread-run -H 'Content-Type: application/json' -d '{"thread_id":"<THREAD_ID>","graph_name":"echo","input":{"message":"hello thread"},"config":{}}'
+```
 
-This project focuses on a lightweight self-hosted runtime and intentionally keeps a smaller operational surface.
+The sample `echo` graph returns `"[local-echo] <message>"` when `OPENAI_API_KEY` is empty. With a key, it calls the model configured by `LLM_MODEL` at `OPENAI_BASE_URL`.
 
-What this image provides:
+## Administration
 
-- Local/on-prem deployment without platform registration.
-- No commercial runtime license requirement for this container.
-- Minimal API for graph execution and thread persistence.
-- Simple integration path for n8n and custom HTTP clients.
+### Installation
 
-What is intentionally out of scope compared to full platform runtimes:
+The [Compose stack](docker-compose.yml) reads its settings from `.env`. Start with [.env.example](.env.example), set the database password, n8n encryption key and agent API key, then start the stack:
 
-- Control-plane/admin APIs and platform tenancy features.
-- Managed orchestration features (advanced queueing/backpressure policies).
-- Full platform observability stack and hosted operations.
-- Managed deployment/version governance as a service.
+```bash
+cp .env.example .env
+npm start
+```
 
-### Docker Compose Sample
+`.env` is ignored by Git. Keep credentials there or in Docker secrets; commit only the example file. The supplied local credentials are demonstration values.
 
-See `docker-compose.yml` for a local example stack with:
+`npm start` runs in the foreground. Use `npm run start:daemon` for the background service. Stop the foreground run with `Ctrl+C`, or the background service with `npm stop`.
 
- - `db` (PostgreSQL)
- - `n8n`
- - `langgraph-agent`
- - environment-variable based local configuration
+Check the service and its loaded graphs:
 
-Start:
+```bash
+curl -i http://localhost:8583/ok
+curl -i -H 'Authorization: Bearer local_langgraph_api_key' http://localhost:8583/graphs
+```
 
- - `npm run start`
- - health check: `http://localhost:8583/ok`
- - n8n UI: `http://localhost:5678`
+### Configuration
 
-Notes:
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DATABASE_URI` | Empty in the application | PostgreSQL connection string; required unless the database password secret supplies the connection |
+| `LANGGRAPH_DB_PASSWORD` | Empty | Database password when `DATABASE_URI` is empty and the `langgraph_db_password` secret file is absent; uses user and database `langgraph` on `db:5432` |
+| `LANGGRAPH_API_KEY` | Empty in the application; `local_langgraph_api_key` in Compose | Bearer token for graph and thread endpoints |
+| `OPENAI_BASE_URL` | `https://openrouter.ai/api/v1` in Compose | OpenAI-compatible model endpoint, such as [LiteLLM] |
+| `OPENAI_API_KEY` | Empty | Key for that model endpoint |
+| `LITELLM_MASTER_KEY` | Empty | Fallback when the `litellm_master_key` secret file is absent; supplies `OPENAI_API_KEY` only when that variable is absent |
+| `GRAPHS_DIR` | `/app/graphs` | Directory scanned for Python graph modules at startup |
+| `LLM_MODEL` | `gpt-4o-mini` | Model requested by the sample graph |
 
- - The stack reads variables from `.env` (Docker Compose standard).
- - `.env` is ignored by git; commit only `.env.example`.
- - `POST /runs` needs a real LLM endpoint/key (`OPENAI_BASE_URL`, `OPENAI_API_KEY`).
+The API requires PostgreSQL and fails to start without a connection setting. The Compose stack supplies its URI using `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD`.
 
-### Configure OpenAI/OpenRouter Key via .env
+Without an agent API key, every client that reaches the service can use the graph and thread endpoints, including runs that charge the configured LLM account. Set a key wherever other clients can reach the service.
 
-1. Create local env file:
-   - `cp .env.example .env`
-2. Edit `.env` and set at least:
-   - `OPENAI_BASE_URL=https://openrouter.ai/api/v1` (or your OpenAI-compatible endpoint)
-   - `OPENAI_API_KEY=<your_real_api_key>`
-3. Restart stack:
-   - `npm run start`
+### Docker secrets
 
-Example `.env`:
+| Secret | Effect |
+| --- | --- |
+| `langgraph_api_key` | Supplies the agent's Bearer token and takes precedence over `LANGGRAPH_API_KEY` |
+| `litellm_master_key` | Supplies `OPENAI_API_KEY` when that environment variable is absent |
+| `langgraph_db_password` | When `DATABASE_URI` is empty, constructs a connection for user `langgraph`, database `langgraph` and host `db:5432` |
+
+The service reads these files below `/run/secrets/`. The `langgraph_db_password` and `litellm_master_key` files take precedence over `LANGGRAPH_DB_PASSWORD` and `LITELLM_MASTER_KEY`, respectively. An explicitly present `OPENAI_API_KEY`, including an empty value, takes precedence over both the model key secret and `LITELLM_MASTER_KEY`.
+
+### Model access
+
+For real model output, configure the endpoint, its matching key and a model the endpoint provides. An OpenRouter example is:
 
 ```dotenv
 POSTGRES_DB=n8n
@@ -108,94 +114,54 @@ N8N_ENCRYPTION_KEY=local_n8n_encryption_key
 LANGGRAPH_API_KEY=local_langgraph_api_key
 OPENAI_BASE_URL=https://openrouter.ai/api/v1
 OPENAI_API_KEY=sk-or-v1-xxxxxxxx
-LLM_MODEL=openrouter/openai/gpt-4o-mini
+LLM_MODEL=openai/gpt-4o-mini
 ```
 
-Provider/Key matching is mandatory:
+Replace the demonstration secrets with your own values. An OpenRouter key belongs to `https://openrouter.ai/api/v1`; an OpenAI key belongs to `https://api.openai.com/v1`. A key for another endpoint can cause HTTP 401 responses.
 
-- OpenRouter key (`sk-or-v1-...`) requires:
-  - `OPENAI_BASE_URL=https://openrouter.ai/api/v1`
-- OpenAI key (`sk-...`) requires:
-  - `OPENAI_BASE_URL=https://api.openai.com/v1`
+After changing the settings, recreate the stack:
 
-If key and base URL do not match, model calls fail with `401` authentication errors. After changing `.env`, restart the stack:
+```bash
+npm stop
+npm run build
+npm start
+```
 
-- `npm run stop`
-- `npm run build`
-- `npm start` (foreground) or `npm run start:daemon` (background)
-- browse to: `http://localhost:8583/docs` (interactive API docs)
-- stop with `Ctrl+C` (or `npm stop` for daemon mode)
+### Standalone container
 
-### Command Line Example
-
-The service needs a PostgreSQL database; with one reachable as `db`:
+The following example assumes PostgreSQL is reachable as `db`. Replace the demonstration database credentials and API key:
 
 ```bash
 docker run -it --rm --name agent -p 8583:8000 -e DATABASE_URI=postgresql://user:password@db:5432/langgraph -e LANGGRAPH_API_KEY=my-key mwaeckerlin/langgraph-agent
 ```
 
-Browse to http://localhost:8583/ok. Returns `{"status": "ok"}` when healthy.
-
-### Adding Graphs
-
-Place `.py` files in `GRAPHS_DIR` (default `/app/graphs`). Each module must expose:
-
- - `graph` — compiled LangGraph `StateGraph`
- - `name` — unique graph identifier (str)
- - `description` — human-readable description (str)
-
-Example: see [`graphs/echo.py`](graphs/echo.py).
-
-## Minimal n8n Setup
-
-This repository contains a minimal local stack (`db`, `n8n`, `langgraph-agent`) and an importable n8n workflow template.
-
-Start it with:
-
-- `npm run start`
-
-1. Open n8n:
-   - `http://localhost:5678`
-2. Import workflow:
-   - `...` menu (top right) → `Import from file…` → select `n8n-sample-workflow.json`
-3. Open workflow `LangGraph Agent Gateway` and click `Publish`.
-4. The published workflow exposes three endpoints:
-   - `POST /webhook/langgraph/create-thread`
-   - `POST /webhook/langgraph/run`
-   - `POST /webhook/langgraph/thread-run`
-5. Execution mode:
-   - Use `/webhook/...` endpoints for published operation.
-   - `/webhook-test/...` endpoints are for editor test mode only.
-
-### End-to-End Agent Calls Through n8n
-
-1. Create thread:
-   - `curl -i -X POST http://localhost:5678/webhook/langgraph/create-thread`
-2. Stateless run:
-   - `curl -i -X POST http://localhost:5678/webhook/langgraph/run -H 'Content-Type: application/json' -d '{"graph_name":"echo","input":{"message":"hello stateless"},"config":{}}'`
-3. Threaded run:
-   - `curl -i -X POST http://localhost:5678/webhook/langgraph/thread-run -H 'Content-Type: application/json' -d '{"thread_id":"<THREAD_ID>","graph_name":"echo","input":{"message":"hello thread"},"config":{}}'`
-4. Optional host checks:
-   - `curl -i http://localhost:8583/ok`
-   - `curl -i -H 'Authorization: Bearer local_langgraph_api_key' http://localhost:8583/graphs`
-
-LLM auth note:
-- If `OPENAI_API_KEY` is missing, `echo` falls back to local response mode and returns `"[local-echo] <message>"`.
-- For real model output, set a valid `OPENAI_API_KEY` for the configured `OPENAI_BASE_URL`.
+`http://localhost:8583/ok` returns `{"status": "ok"}` after startup.
 
 ## Development
+
+### Graph modules
+
+Place Python modules in `GRAPHS_DIR`, using the deployment's graph volume or a derived image. The loader imports them when the service starts. A module must export its compiled LangGraph as `graph` to be registered. The optional string `name` defaults to the module's filename without `.py`; the optional `description` defaults to an empty string. Use distinct names: a later module with the same name replaces the earlier registration. See [graphs/echo.py](graphs/echo.py).
+
+### Builds and tests
 
 ```bash
 npm run build
 npm test
 ```
 
-`npm test` checks the feature register ([FEATURES.md](FEATURES.md), [TESTS.md](TESTS.md)), the headless image contract, and runs the end-to-end suite `tests/run-e2e.sh`: a real PostgreSQL, the agent with the key from the environment, from a secret and without key, a local OpenAI compatible endpoint, a restart in the middle, and a start without database. The image is built and published for `linux/amd64` and `linux/arm64` by the reusable workflow of [mwaeckerlin/scratch](https://github.com/mwaeckerlin/scratch#publishing-on-docker-hub).
+`npm test` checks the [feature register](FEATURES.md), [test register](TESTS.md) and headless image contract, then runs `tests/run-e2e.sh`. The end-to-end suite uses PostgreSQL and a local OpenAI-compatible endpoint. It covers authentication from the environment and a secret, operation without a key, persistence across an agent restart and refusal to start without a database.
 
-----
+The reusable workflow of [mwaeckerlin/scratch](https://github.com/mwaeckerlin/scratch#publishing-on-docker-hub) builds and publishes the image for `linux/amd64` and `linux/arm64`.
+
+## Scope
+
+This image provides a self-hosted runtime for the open-source LangGraph library. It needs no LangGraph platform registration or commercial runtime licence. Its API covers graph execution and thread persistence for local deployments, on-premises deployments, n8n and custom HTTP clients.
+
+It does not implement the control-plane or tenancy APIs of `langchain/langgraph-api`, managed orchestration and queue policies, a full observability stack, hosted operations or managed deployment and version governance.
 
 [LangGraph]: https://github.com/langchain-ai/langgraph "LangGraph on GitHub"
 [LiteLLM]: https://github.com/BerriAI/litellm "LiteLLM on GitHub"
-[mwaeckerlin/langgraph-agent]: https://hub.docker.com/r/mwaeckerlin/langgraph-agent "get the image from docker hub"
-[mwaeckerlin/python]: https://hub.docker.com/r/mwaeckerlin/python "minimalistic Python runtime image"
+[mwaeckerlin/langgraph-agent]: https://hub.docker.com/r/mwaeckerlin/langgraph-agent "get the image from Docker Hub"
+[mwaeckerlin/python]: https://hub.docker.com/r/mwaeckerlin/python "Python runtime image"
 [mwaeckerlin/python-build]: https://hub.docker.com/r/mwaeckerlin/python-build "Python build image"

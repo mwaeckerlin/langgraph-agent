@@ -1,4 +1,5 @@
-# Changelog
+- 2026-12-01 **1.1.3**
+    - The README separates API use, n8n workflows, administration and graph development, and explains which settings take precedence over Docker secrets.
 
 - 2026-11-30 **1.1.2**
     - The README links to LangGraph, LiteLLM and the base images again, names the port the sample stack publishes for the interactive API documentation, and its commands can be copied as they stand, without a `$ ` prompt

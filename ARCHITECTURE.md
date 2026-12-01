@@ -1,4 +1,4 @@
-# Architecture of mwaeckerlin/langgraph-agent
+# LangGraph Agent architecture
 
 | Entry | Value |
 | --- | --- |
@@ -6,8 +6,6 @@
 | Subject | The image `mwaeckerlin/langgraph-agent`, its sample stack and its build |
 | Basis | [FEATURES.md](FEATURES.md), [TESTS.md](TESTS.md), [README.md](README.md), `Dockerfile`, `docker-compose.yml`, `app/` |
 | Date | 2026-11-30 |
-
-The structure follows [arc42](https://arc42.org/). Every external product is named by its function and mapped to its supplier in section 12.2.
 
 ## 1. Introduction and Goals
 
@@ -61,7 +59,7 @@ refused --> [*]
 | --- | --- |
 | Administrator | a self-hosted API without registration or runtime licence |
 | Client, such as a workflow of the [workflow automation](#workflow-automation) | a small REST API with a bearer token |
-| Graph author | a directory for modules that export `graph`, `name` and `description` |
+| Graph author | a directory for modules that export `graph`, with optional `name` and `description`; the filename supplies the name when omitted, and the description defaults to empty |
 
 ## 2. Architecture Constraints
 
@@ -69,7 +67,7 @@ refused --> [*]
 | --- | --- |
 | Images of the family come from `mwaeckerlin/…` | build on `mwaeckerlin/python-build`, runtime on the [headless](#headless) `mwaeckerlin/python` |
 | Thread state needs a [database](#database) | the service refuses to start without one |
-| Secrets of the [container orchestrator](#container-orchestrator) win over the environment | `app/secrets.py` reads `/run/secrets/<name>` first |
+| The API key secret of the [container orchestrator](#container-orchestrator) wins over the environment | `app/auth.py` reads `langgraph_api_key` before `LANGGRAPH_API_KEY`; the database and model key follow their separate precedence rules |
 | Images are built and published by the [shared workflow](#shared-workflow) | the caller holds no build logic |
 
 ## 3. Context and Scope
@@ -161,7 +159,7 @@ server --> db
 | Server | `app/server.py`, `app/models.py` | the endpoints, the connection pool, the checkpointer and its migration under the advisory lock |
 | Authentication | `app/auth.py` | compares the bearer token with the key; without a key every request passes |
 | Graph loader | `app/graph_loader.py` | loads every module of `GRAPHS_DIR` that exports `graph` |
-| Secrets | `app/secrets.py` | reads `langgraph_api_key`, `litellm_master_key` and `langgraph_db_password` from `/run/secrets` |
+| Secrets | `app/auth.py`, `app/server.py` | read `langgraph_api_key`, `litellm_master_key` and `langgraph_db_password` from `/run/secrets`; `app/secrets.py` contains a separate helper that these startup paths do not call |
 | Graphs | `graphs/echo.py` | the sample graph, with a local answer without a key |
 
 ## 6. Runtime View
@@ -220,6 +218,8 @@ The [shared workflow](#shared-workflow) builds the image on every push to `maste
 
 - Without a key the API is open to everybody who reaches the port, including graph runs that call the [LLM endpoint](#llm-endpoint) on the account of the operator.
 - The secret `langgraph_api_key` wins over `LANGGRAPH_API_KEY`, so a key in the environment cannot override the one of the [container orchestrator](#container-orchestrator).
+- `DATABASE_URI` takes precedence over `langgraph_db_password`. The secret `litellm_master_key` supplies `OPENAI_API_KEY` only when that environment variable is absent; an explicitly empty variable still takes precedence.
+- When their secret files are absent, `LANGGRAPH_DB_PASSWORD` and `LITELLM_MASTER_KEY` supply the corresponding values. The same connection and model-key precedence rules apply.
 
 ### 8.2 Tests
 

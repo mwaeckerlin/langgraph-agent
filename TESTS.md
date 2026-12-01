@@ -2,7 +2,9 @@
 
 Register of all tests, sorted by the [FEATURES.md](FEATURES.md) number each test covers. `npm test` runs everything; the guard `tests/docs-contract.sh` fails when a feature has no test entry here or a test carries a skip marker.
 
-## E2E (`tests/run-e2e.sh`, client `tests/e2e/test_api.py`, real PostgreSQL)
+## End-to-end tests
+
+`tests/run-e2e.sh` runs the client `tests/e2e/test_api.py` against a real PostgreSQL database.
 
 - **F1** health_without_token — `/ok` answers without a token.
 - **F2** graphs_listed_with_token, graph_from_graphs_dir_runs — `echo` and `upper`, copied into `GRAPHS_DIR` of a test image derived from the image under test, are listed, and `upper` runs.

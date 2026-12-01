@@ -2,10 +2,12 @@
 # checkpoints, the agent in three configurations, and a client that uses only
 # the Python standard library. No LLM key is set, so the echo graph answers
 # locally ("[local-echo] ...") and no external service is involved.
-name: langgraph-agent-e2e
+# tests/run-e2e.sh names the compose project and the three images of one run
+# (COMPOSE_PROJECT_NAME, E2E_BASE_IMAGE, E2E_GRAPHS_IMAGE, E2E_TESTER_IMAGE), so
+# two runs, also of two checkouts, share no container, volume, network or image.
 
 x-agent: &agent
-  image: mwaeckerlin/langgraph-agent
+  image: ${E2E_BASE_IMAGE:?run the stack through tests/run-e2e.sh}
   depends_on:
     db:
       condition: service_healthy
@@ -26,7 +28,7 @@ services:
   # builds mwaeckerlin/langgraph-agent from this project's source; the other
   # agents run that image, `agent` takes it through `additional_contexts`
   base:
-    image: mwaeckerlin/langgraph-agent
+    image: ${E2E_BASE_IMAGE:?run the stack through tests/run-e2e.sh}
     build:
       context: ../..
 
@@ -34,7 +36,7 @@ services:
   # shipped echo graph and the additional graph upper
   agent:
     <<: *agent
-    image: langgraph-agent-e2e-graphs
+    image: ${E2E_GRAPHS_IMAGE:?run the stack through tests/run-e2e.sh}
     build:
       context: graphs
       dockerfile_inline: |
@@ -110,12 +112,12 @@ services:
 
   # no database: must not start
   agent-nodb:
-    image: mwaeckerlin/langgraph-agent
+    image: ${E2E_BASE_IMAGE:?run the stack through tests/run-e2e.sh}
     profiles:
       - nodb
 
   tester:
-    image: langgraph-agent-e2e-tester
+    image: ${E2E_TESTER_IMAGE:?run the stack through tests/run-e2e.sh}
     build:
       context: .
       dockerfile_inline: |
