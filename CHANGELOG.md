@@ -1,3 +1,6 @@
+- 2026-12-01 **1.1.5**
+    - The test documentation explains isolated runtime ownership, cleanup and the persistence check across an application restart.
+
 - 2026-12-01 **1.1.4**
     - Every run of the end-to-end tests has its own compose project and image tags, and its containers carry the label of the machine queue that started them
 

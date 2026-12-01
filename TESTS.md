@@ -6,6 +6,8 @@ Register of all tests, sorted by the [FEATURES.md](FEATURES.md) number each test
 
 `tests/run-e2e.sh` runs the client `tests/e2e/test_api.py` against a real PostgreSQL database.
 
+Each invocation creates its own Compose project and tags for the application, graph fixture and test client images. The containers carry the machine queue's run label. Cleanup removes that invocation's containers, network, state volume and image tags. The state volume retains the thread ID between the checks before and after the application restart within the same run.
+
 - **F1** health_without_token — `/ok` answers without a token.
 - **F2** graphs_listed_with_token, graph_from_graphs_dir_runs — `echo` and `upper`, copied into `GRAPHS_DIR` of a test image derived from the image under test, are listed, and `upper` runs.
 - **F3** stateless_run_echo, unknown_graph_404 — a stateless run, and 404 for an unknown graph.
