@@ -1,3 +1,6 @@
+- 2026-12-01 **1.1.6**
+    - A push cancels the running pipeline of an earlier commit of the same branch
+
 - 2026-12-01 **1.1.5**
     - The test documentation explains isolated runtime ownership, cleanup and the persistence check across an application restart.
 
