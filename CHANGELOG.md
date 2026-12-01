@@ -1,3 +1,6 @@
+- 2026-12-01 **1.1.4**
+    - Every run of the end-to-end tests has its own compose project and image tags, and its containers carry the label of the machine queue that started them
+
 - 2026-12-01 **1.1.3**
     - The README separates API use, n8n workflows, administration and graph development, and explains which settings take precedence over Docker secrets.
 

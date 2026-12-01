@@ -8,9 +8,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 COMPOSE="tests/e2e/docker-compose.yml"
 
-# one run owns one compose project and three images: the name holds the hash of
-# the checkout and the process id, so two runs, also of two checkouts, share no
-# container, volume, network or image tag
+# two runs, also of two checkouts, share no project, volume, network or image
 RUN_ID="$(printf '%s' "${PWD}" | sha256sum | cut -c1-8)-$$"
 export COMPOSE_PROJECT_NAME="langgraph-agent-e2e-${RUN_ID}"
 export E2E_BASE_IMAGE="langgraph-agent-e2e-base:${RUN_ID}"
@@ -18,8 +16,7 @@ export E2E_GRAPHS_IMAGE="langgraph-agent-e2e-graphs:${RUN_ID}"
 export E2E_TESTER_IMAGE="langgraph-agent-e2e-tester:${RUN_ID}"
 _compose() { docker compose -f "$COMPOSE" --profile tester --profile nodb "$@"; }
 
-# only what this run created: its own project (containers, network, state
-# volume) and its three images
+# removes what this run created and nothing else
 cleanup() {
     _compose down -v --remove-orphans > /dev/null 2>&1 || true
     docker image rm "${E2E_BASE_IMAGE}" "${E2E_GRAPHS_IMAGE}" "${E2E_TESTER_IMAGE}" > /dev/null 2>&1 || true

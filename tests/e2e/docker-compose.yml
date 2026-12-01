@@ -6,7 +6,12 @@
 # (COMPOSE_PROJECT_NAME, E2E_BASE_IMAGE, E2E_GRAPHS_IMAGE, E2E_TESTER_IMAGE), so
 # two runs, also of two checkouts, share no container, volume, network or image.
 
+# the machine queue attributes the containers to the run that started them
+x-labels: &labels
+  claude.machine-run: ${PACTA_LOCK_HOLDER_MACHINE:-}
+
 x-agent: &agent
+  labels: *labels
   image: ${E2E_BASE_IMAGE:?run the stack through tests/run-e2e.sh}
   depends_on:
     db:
@@ -14,6 +19,7 @@ x-agent: &agent
 
 services:
   db:
+    labels: *labels
     image: postgres:latest
     environment:
       POSTGRES_DB: langgraph
@@ -90,6 +96,7 @@ services:
   # a local OpenAI compatible endpoint: answers every chat completion with
   # the model name, the key it received and the last user message
   fake-llm:
+    labels: *labels
     image: python:3.12-slim
     command:
       - python
@@ -112,11 +119,13 @@ services:
 
   # no database: must not start
   agent-nodb:
+    labels: *labels
     image: ${E2E_BASE_IMAGE:?run the stack through tests/run-e2e.sh}
     profiles:
       - nodb
 
   tester:
+    labels: *labels
     image: ${E2E_TESTER_IMAGE:?run the stack through tests/run-e2e.sh}
     build:
       context: .
