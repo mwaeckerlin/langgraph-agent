@@ -8,20 +8,15 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 COMPOSE="tests/e2e/docker-compose.yml"
 
-# two runs, also of two checkouts, share no project, volume, network or image
-RUN_ID="$(printf '%s' "${PWD}" | sha256sum | cut -c1-8)-$$"
-export COMPOSE_PROJECT_NAME="langgraph-agent-e2e-${RUN_ID}"
-export E2E_BASE_IMAGE="langgraph-agent-e2e-base:${RUN_ID}"
-export E2E_GRAPHS_IMAGE="langgraph-agent-e2e-graphs:${RUN_ID}"
-export E2E_TESTER_IMAGE="langgraph-agent-e2e-tester:${RUN_ID}"
-_compose() { docker compose -f "$COMPOSE" --profile tester --profile nodb "$@"; }
-
-# removes what this run created and nothing else
-cleanup() {
-    _compose down -v --remove-orphans > /dev/null 2>&1 || true
-    docker image rm "${E2E_BASE_IMAGE}" "${E2E_GRAPHS_IMAGE}" "${E2E_TESTER_IMAGE}" > /dev/null 2>&1 || true
-}
-trap cleanup EXIT
+# the project, the images and the lock of this checkout (tests/stack.sh); two
+# checkouts share no project, volume, network or image
+source tests/stack.sh
+stack_use langgraph-agent-e2e base graphs tester
+STACK_COMPOSE=(docker compose -f "$COMPOSE" --profile tester --profile nodb)
+stack_start
+# the stack and its images are removed at the end, also when the run failed; a
+# removal that fails fails a successful run
+trap stack_exit EXIT
 
 echo "==> Starting database and agents (${COMPOSE_PROJECT_NAME})..."
 # the image under test first: every agent but `agent` runs it as it is
@@ -30,22 +25,36 @@ if ! BUILD_LOG=$(docker compose -f "$COMPOSE" build base 2>&1); then
     echo "${BUILD_LOG}" | tail -60
     exit 1
 fi
-docker compose -f "$COMPOSE" up -d --build --wait db fake-llm agent agent-secret agent-open agent-llm > /dev/null 2>&1
+if ! UP_LOG=$(docker compose -f "$COMPOSE" up -d --build --wait db fake-llm agent agent-secret agent-open agent-llm 2>&1); then
+    echo "FAIL: the stack did not start, so no test runs"
+    echo "${UP_LOG}"
+    exit 1
+fi
 
 EXIT=0
 docker compose -f "$COMPOSE" run --build --rm tester python -u test_api.py before || EXIT=1
 
-docker compose -f "$COMPOSE" restart agent > /dev/null 2>&1
+if ! RESTART_LOG=$(docker compose -f "$COMPOSE" restart agent 2>&1); then
+    echo "FAIL: the agent could not be restarted, so no test runs"
+    echo "${RESTART_LOG}"
+    exit 1
+fi
 docker compose -f "$COMPOSE" run --rm tester python -u test_api.py after || EXIT=1
 
 echo "==> E2E: start without database"
 docker compose -f "$COMPOSE" --profile nodb up agent-nodb > /dev/null 2>&1
-CODE=$(docker compose -f "$COMPOSE" --profile nodb ps -a --format '{{.ExitCode}}' agent-nodb)
-LOG=$(docker compose -f "$COMPOSE" --profile nodb logs agent-nodb 2>&1)
-if [[ "${CODE}" != "0" && "${LOG}" == *"DATABASE_URI is required"* ]]; then
+# the refusal counts only from an exit code and a log that could be read, and an
+# exit code that is a number other than 0
+if ! CODE=$(docker compose -f "$COMPOSE" --profile nodb ps -a --format '{{.ExitCode}}' agent-nodb 2>&1); then
+    echo "  FAIL  refuses_to_start_without_database: the exit code of agent-nodb could not be read: ${CODE}"
+    EXIT=1
+elif ! LOG=$(docker compose -f "$COMPOSE" --profile nodb logs agent-nodb 2>&1); then
+    echo "  FAIL  refuses_to_start_without_database: the log of agent-nodb could not be read: $(tail -c 400 <<< "${LOG}")"
+    EXIT=1
+elif [[ "${CODE}" =~ ^[0-9]+$ && "${CODE}" != "0" && "${LOG}" == *"DATABASE_URI is required"* ]]; then
     echo "  PASS  refuses_to_start_without_database"
 else
-    echo "  FAIL  refuses_to_start_without_database: exit ${CODE}: ${LOG: -400}"
+    echo "  FAIL  refuses_to_start_without_database: exit «${CODE}»: $(tail -c 400 <<< "${LOG}")"
     EXIT=1
 fi
 

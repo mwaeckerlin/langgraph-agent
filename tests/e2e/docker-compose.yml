@@ -2,17 +2,20 @@
 # checkpoints, the agent in three configurations, and a client that uses only
 # the Python standard library. No LLM key is set, so the echo graph answers
 # locally ("[local-echo] ...") and no external service is involved.
-# tests/run-e2e.sh names the compose project and the three images of one run
-# (COMPOSE_PROJECT_NAME, E2E_BASE_IMAGE, E2E_GRAPHS_IMAGE, E2E_TESTER_IMAGE), so
-# two runs, also of two checkouts, share no container, volume, network or image.
+# tests/run-e2e.sh names the compose project and the three images after the
+# checkout (tests/stack.sh: COMPOSE_PROJECT_NAME, E2E_IMAGE_BASE,
+# E2E_IMAGE_GRAPHS, E2E_IMAGE_TESTER), so two checkouts share no container,
+# volume, network or image, and it removes only a stack whose containers carry
+# its owner.
 
 # the machine queue attributes the containers to the run that started them
 x-labels: &labels
   claude.machine-run: ${PACTA_LOCK_HOLDER_MACHINE:-}
+  langgraph-agent.e2e-owner: ${E2E_OWNER:?run the stack through tests/run-e2e.sh}
 
 x-agent: &agent
   labels: *labels
-  image: ${E2E_BASE_IMAGE:?run the stack through tests/run-e2e.sh}
+  image: ${E2E_IMAGE_BASE:?run the stack through tests/run-e2e.sh}
   depends_on:
     db:
       condition: service_healthy
@@ -21,6 +24,7 @@ services:
   db:
     labels: *labels
     image: postgres:latest
+    user: postgres
     environment:
       POSTGRES_DB: langgraph
       POSTGRES_USER: langgraph
@@ -34,7 +38,8 @@ services:
   # builds mwaeckerlin/langgraph-agent from this project's source; the other
   # agents run that image, `agent` takes it through `additional_contexts`
   base:
-    image: ${E2E_BASE_IMAGE:?run the stack through tests/run-e2e.sh}
+    labels: *labels
+    image: ${E2E_IMAGE_BASE:?run the stack through tests/run-e2e.sh}
     build:
       context: ../..
 
@@ -42,7 +47,7 @@ services:
   # shipped echo graph and the additional graph upper
   agent:
     <<: *agent
-    image: ${E2E_GRAPHS_IMAGE:?run the stack through tests/run-e2e.sh}
+    image: ${E2E_IMAGE_GRAPHS:?run the stack through tests/run-e2e.sh}
     build:
       context: graphs
       dockerfile_inline: |
@@ -98,6 +103,7 @@ services:
   fake-llm:
     labels: *labels
     image: python:3.12-slim
+    user: "65534:65534"
     command:
       - python
       - -c
@@ -120,17 +126,21 @@ services:
   # no database: must not start
   agent-nodb:
     labels: *labels
-    image: ${E2E_BASE_IMAGE:?run the stack through tests/run-e2e.sh}
+    image: ${E2E_IMAGE_BASE:?run the stack through tests/run-e2e.sh}
     profiles:
       - nodb
 
   tester:
     labels: *labels
-    image: ${E2E_TESTER_IMAGE:?run the stack through tests/run-e2e.sh}
+    image: ${E2E_IMAGE_TESTER:?run the stack through tests/run-e2e.sh}
     build:
       context: .
+      # the volume state takes the owner of /state from the image
       dockerfile_inline: |
         FROM python:3.12-slim
+        RUN useradd --create-home tester
+        RUN install -d -o tester -g tester /state
+        USER tester
         WORKDIR /tests
         COPY test_api.py ./
     profiles:
@@ -139,9 +149,16 @@ services:
       - state:/state
     command: ["python", "-u", "test_api.py"]
 
+# the volume and the network carry the owner as well: tests/stack.sh removes
+# nothing of the project that lacks it
 volumes:
   # carries the thread id from the run before the restart to the run after it
   state:
+    labels: *labels
+
+networks:
+  default:
+    labels: *labels
 
 configs:
   api_key:

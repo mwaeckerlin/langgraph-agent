@@ -137,6 +137,10 @@ docker run -it --rm --name agent -p 8583:8000 -e DATABASE_URI=postgresql://user:
 
 `http://localhost:8583/ok` returns `{"status": "ok"}` after startup.
 
+### Data and restarts
+
+The sample stack keeps PostgreSQL data in the named volume `db_data` and n8n data in `n8n_data`. Thread checkpoints live in PostgreSQL. `npm stop` removes the stack's containers and network while preserving its named volumes; retain those volumes and database backups when recreating or upgrading the deployment.
+
 ## Development
 
 ### Graph modules
@@ -150,7 +154,27 @@ npm run build
 npm test
 ```
 
-`npm test` checks the [feature register](FEATURES.md), [test register](TESTS.md) and headless image contract, then runs `tests/run-e2e.sh`. The end-to-end suite uses PostgreSQL and a local OpenAI-compatible endpoint. It covers authentication from the environment and a secret, operation without a key, persistence across an agent restart and refusal to start without a database.
+`npm run build` builds the normal product image. `npm test` runs the documentation contract, runner ownership checks, headless image contract and E2E suite, in that order. [FEATURES.md](FEATURES.md) lists the API functions; [TESTS.md](TESTS.md) maps their checks. The E2E suite uses PostgreSQL and a local OpenAI-compatible endpoint. It covers authentication from the environment and a secret, operation without a key, persistence across an agent restart and refusal to start without a database.
+
+### Test ownership
+
+The E2E runner builds private application, graph-fixture and client images for its checkout and uses its own Compose project. A checkout lock covers the stack through cleanup. The state volume preserves test data across the application's restart within a run; final cleanup removes that test volume, the network and private image tags.
+
+Before cleanup, the helper requires successful container discovery and both project-label and exact project-prefix discovery for volumes and networks. A foreign or missing owner label, mixed ownership or failed discovery preserves the resources and fails the run. Names that merely contain the project name are excluded from prefix results. A cleanup failure fails an otherwise successful run; a previous failure keeps its status.
+
+The image contract separately builds the current Dockerfile under a private checkout tag and checks that image. Its cleanup is registered before the build and removes labelled probes by checked container IDs, including after interruption. A second INT or TERM during cleanup is ignored, so the removal ends and the lock is released only after it. The normal product build remains separate.
+
+`npm run test:ownership` checks these runner paths with controlled Docker responses and rendered Compose configurations. It also checks failed JSON measurements and the user configuration: an explicit Compose `user:` takes precedence, and a helper without one needs a non-root user in its final Dockerfile stage. These controls complement the real image and API suites.
+
+### Dependency audit
+
+```bash
+npm run test:audit
+```
+
+The audit checks `requirements.txt` and every Python package of the image built from this checkout with pip-audit in an unprivileged container, and keeps both JSON reports, their messages and exit statuses in `build/audit/`. It runs apart from `npm test` and needs `jq` on the host. A reported vulnerability or a package pip-audit skipped fails it.
+
+### Publishing
 
 The reusable workflow of [mwaeckerlin/scratch](https://github.com/mwaeckerlin/scratch#publishing-on-docker-hub) builds and publishes the image for `linux/amd64` and `linux/arm64`.
 

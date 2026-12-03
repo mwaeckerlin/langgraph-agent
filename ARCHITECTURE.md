@@ -5,7 +5,7 @@
 | Reader | Administrators who run the agent API, developers who change it or add graphs |
 | Subject | The image `mwaeckerlin/langgraph-agent`, its sample stack and its build |
 | Basis | [FEATURES.md](FEATURES.md), [TESTS.md](TESTS.md), [README.md](README.md), `Dockerfile`, `docker-compose.yml`, `app/` |
-| Date | 2026-11-30 |
+| Date | 2026-12-01 |
 
 ## 1. Introduction and Goals
 
@@ -223,7 +223,11 @@ The [shared workflow](#shared-workflow) builds the image on every push to `maste
 
 ### 8.2 Tests
 
-`npm test` runs the docs contract, the image contract and the end-to-end suite with a real [database](#database), four agents in different configurations, a local OpenAI-compatible endpoint, a restart in the middle and a start without database; [TESTS.md](TESTS.md) maps every test to its feature.
+`npm test` runs the documentation contract, runner ownership contract, private-image contract and E2E suite. The E2E stack uses a real [database](#database), four agents in different configurations, a local OpenAI-compatible endpoint, an application restart and a start without database. [TESTS.md](TESTS.md) maps the checks to their features.
+
+Each checkout uses a private E2E project and application, graph-fixture and client image tags, held under a stack lock. Services, the state volume and default network carry owner and queue labels. Cleanup requires successful discovery and matching ownership, including both project-label and exact project-prefix observations for volumes and networks. Foreign or unlabelled resources remain. Cleanup failures fail a successful run while preserving an earlier failure status.
+
+The image contract builds its own private image and registers cleanup before the build. Interpreter probes carry a check-run label and are removed by checked IDs, including after interruption. Only process status 127 establishes a missing interpreter. The controlled ownership suite tests these paths and the precedence of explicit Compose users over inherited final-stage users; it complements the actual image and API tests.
 
 ## 9. Architecture Decisions
 

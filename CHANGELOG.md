@@ -1,3 +1,10 @@
+- 2026-12-03 **1.1.8**
+    - Tests preserve foreign or unlabelled containers, idle volumes and networks, and report failed resource discovery and cleanup. Checkout locks and private build tags cover the complete test lifecycle.
+    - Image checks clean up interrupted probes and distinguish missing interpreters from Docker or execution failures. The no-database check requires a successfully observed exit status and error message.
+    - The guide explains persistent deployment data, test cleanup and the existing database and model-key precedence rules.
+    - Tests: `npm run test:audit` checks the requirements and every Python package of the built image with pip-audit and keeps both reports.
+    - Tests: a second interruption no longer stops the removal of the test containers and images, and another test run of the same checkout is refused until that removal has ended.
+
 - 2026-12-01 **1.1.7**
     - A push never cancels a run that a person started by hand
 
